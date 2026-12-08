@@ -55,6 +55,9 @@ public class PortalBackend : Object, ScanBackend
     private Sane.Parameters parameters;
     private int pipe_fd = -1;
     private bool frame_running;
+    /* A scan is open on the portal. As in SANE, a frame that finishes leaves it open, and the
+     * next one continues it until cancel () ends it. */
+    private bool scan_open;
 
     public PortalBackend ()
     {
@@ -321,6 +324,7 @@ public class PortalBackend : Object, ScanBackend
 
         while (frame_events.try_pop () != null);
         done_frame = 0;
+        scan_open = false;
         return fetch_options ();
     }
 
@@ -345,8 +349,9 @@ public class PortalBackend : Object, ScanBackend
 
     public void cancel ()
     {
-        if (!frame_running)
+        if (!frame_running && !scan_open)
             return;
+        scan_open = false;
 
         try
         {
@@ -736,6 +741,7 @@ public class PortalBackend : Object, ScanBackend
             return status_of_error (e);
         }
         frame_running = true;
+        scan_open = true;
 
         var event = next_event (START_TIMEOUT_US);
         if (event == null)
@@ -746,7 +752,9 @@ public class PortalBackend : Object, ScanBackend
         }
         if (event.state != "started")
         {
+            /* The portal ends the scan itself when a frame does not go through */
             frame_running = false;
+            scan_open = false;
             Posix.close (pipe_fd);
             pipe_fd = -1;
             return status_of_event (event);
@@ -823,6 +831,7 @@ public class PortalBackend : Object, ScanBackend
         }
         if (event.state == "finished")
             return Sane.Status.EOF;
+        scan_open = false;
         return status_of_event (event);
     }
 }
