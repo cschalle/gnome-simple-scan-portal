@@ -305,7 +305,9 @@ public class PortalBackend : Object, ScanBackend
             {
                 var reason = dict_string (results, "error");
                 warning ("Unable to open scanner: %s (%s)", dict_string (results, "message") ?? "", reason ?? "unknown");
-                return reason == "busy" ? Sane.Status.DEVICE_BUSY : Sane.Status.IO_ERROR;
+                if (reason == "busy")
+                    return Sane.Status.DEVICE_BUSY;
+                return reason == "access-denied" ? Sane.Status.ACCESS_DENIED : Sane.Status.IO_ERROR;
             }
             session = dict_string (results, "session_handle");
             debug ("OpenScanner (\"%s\") -> %s", device, session);
@@ -710,11 +712,27 @@ public class PortalBackend : Object, ScanBackend
             return Sane.Status.NO_DOCS;
         default:
             var message = dict_string (event.details, "message");
+            var reason = dict_string (event.details, "error");
             var code = dict_string (event.details, "code");
-            warning ("Scan failed: %s (%s)", message ?? "no message", code ?? "no code");
-            if (code == "org.freedesktop.portal.Error.Busy")
+            warning ("Scan failed: %s (%s)", message ?? "no message", reason ?? code ?? "no code");
+            switch (reason)
+            {
+            case "jammed":
+                return Sane.Status.JAMMED;
+            case "cover-open":
+                return Sane.Status.COVER_OPEN;
+            case "busy":
                 return Sane.Status.DEVICE_BUSY;
-            return Sane.Status.IO_ERROR;
+            case "access-denied":
+                return Sane.Status.ACCESS_DENIED;
+            case "invalid":
+                return Sane.Status.INVAL;
+            default:
+                /* A portal without the error key only has a D-Bus error name */
+                if (code == "org.freedesktop.portal.Error.Busy")
+                    return Sane.Status.DEVICE_BUSY;
+                return Sane.Status.IO_ERROR;
+            }
         }
     }
 
